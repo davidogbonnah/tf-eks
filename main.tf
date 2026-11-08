@@ -1,13 +1,13 @@
 data "aws_caller_identity" "current" {}
 
 locals {
-  tags = {
+  tags = merge({
     Environment  = var.environment
     Project      = "${var.org_name} Cloud Management Platform"
     Owner        = "${var.org_name} Platform Team"
     ManagedBy    = "Terraform"
     ContactEmail = var.org_owner_email
-  }
+  }, var.source_branch == null ? {} : { GitBranch = var.source_branch })
 
   cluster_role_prefix    = replace(title(replace(var.cluster_name, "-", " ")), " ", "")
   cluster_role_name      = "EKS${replace(title(replace(var.cluster_name, "-", " ")), " ", "")}Role"
@@ -16,6 +16,7 @@ locals {
 
 resource "aws_iam_role" "eks_cluster_role" {
   name = local.cluster_role_name
+  tags = local.tags
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -40,14 +41,15 @@ resource "aws_kms_key" "eks_kms_key" {
   deletion_window_in_days = 7    # Key can be deleted after 7 days
   enable_key_rotation     = true # Key will be rotated every year
 
-  tags = {
+  tags = merge(local.tags, {
     Name = "${var.cluster_name}-kms-key"
-  }
+  })
 }
 
 resource "aws_eks_cluster" "eks_cluster" {
   name     = var.cluster_name
   role_arn = aws_iam_role.eks_cluster_role.arn
+  tags     = local.tags
 
   version = "1.35" # EKS version set so that the cluster is created with a specific version of Kubernetes
 
@@ -98,6 +100,7 @@ resource "aws_eks_cluster" "eks_cluster" {
 
 resource "aws_iam_role" "eks_node_role" {
   name = local.cluster_node_role_name
+  tags = local.tags
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -146,9 +149,9 @@ resource "aws_eks_node_group" "eks_node_group" {
     enabled = true
   }
 
-  tags = {
+  tags = merge(local.tags, {
     Name = "${var.cluster_name}-ng"
-  }
+  })
 
   depends_on = [
     aws_iam_role_policy_attachment.eks_worker_node_policies

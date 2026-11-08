@@ -94,6 +94,44 @@ The following outputs are exported:
 
 ---
 
+## Deployment branch tag
+
+Set `source_branch` to record the branch of the configuration being applied in the
+`GitBranch` AWS resource tag. The tag is added to the EKS cluster, managed node
+group, cluster and node IAM roles, and KMS key, alongside the common resource tags.
+Existing `Name` tags are preserved. When `source_branch` is omitted, the
+`GitBranch` tag is omitted.
+
+For a local deployment, pass the current branch before planning:
+
+```sh
+export TF_VAR_source_branch="$(git symbolic-ref --quiet --short HEAD)"
+terraform plan -out=deployment.tfplan
+terraform apply deployment.tfplan
+```
+
+When using this module from another Terraform configuration, declare a
+`source_branch` variable in that root configuration and pass it to the module:
+
+```hcl
+source_branch = var.source_branch
+```
+
+In the GitHub Actions job that runs `terraform plan`, set:
+
+```yaml
+env:
+  TF_VAR_source_branch: ${{ github.head_ref || github.ref_name }}
+```
+
+This uses the pull request's source branch for PR plans and the pushed branch for
+branch builds. For tag builds or detached HEAD checkouts, provide the intended
+source branch explicitly. Saved plans retain the branch value captured during
+planning. This repository's workflow only validates and releases the module;
+configure this input in the caller that performs the deployment.
+
+---
+
 ## Prerequisites
 
 - A VPC must already be provisioned. This module fetches VPC details using the `terraform_remote_state` data source.
@@ -188,6 +226,7 @@ No modules.
 | <a name="input_org_name"></a> [org\_name](#input\_org\_name) | The name of the organization. This is used for tagging resources. | `string` | n/a | yes |
 | <a name="input_org_owner_email"></a> [org\_owner\_email](#input\_org\_owner\_email) | The email address of the organization owner. This is used for tagging resources. | `string` | n/a | yes |
 | <a name="input_public_access_cidrs"></a> [public\_access\_cidrs](#input\_public\_access\_cidrs) | The CIDR blocks that are allowed to access the EKS cluster's public endpoint. This should be set to the IP ranges of your organization for security purposes. | `list(string)` | n/a | yes |
+| <a name="input_source_branch"></a> [source\_branch](#input\_source\_branch) | Branch of the configuration being applied. Sets the GitBranch resource tag when provided. | `string` | `null` | no |
 | <a name="input_subnet_ids"></a> [subnet\_ids](#input\_subnet\_ids) | A list of subnet IDs for the EKS cluster to use. These should be private subnets created in the VPC Terraform configuration. | `list(string)` | n/a | yes |
 
 ## Outputs
