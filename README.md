@@ -72,6 +72,8 @@ The following outputs are exported:
 
 ## Usage
 
+For an existing EKS cluster, follow the [staged upgrade procedure](#upgrade-an-existing-cluster).
+
 1. **Initialize Terraform**:
    ```sh
    terraform init
@@ -91,6 +93,59 @@ The following outputs are exported:
    ```sh
    terraform apply -auto-approve
    ```
+
+## Upgrade an existing cluster
+
+The module defaults to Kubernetes `1.37`. Amazon EKS upgrades an existing control
+plane one minor version at a time. For a cluster on `1.35`, pass
+`kubernetes_version = "1.36"` to the module in the deployment root for the first
+apply. After verifying that stage, change the input to `"1.37"` and create a
+fresh plan. Set `TF_VAR_kubernetes_version` instead if deploying this repository
+directly as the root module. Terraform updates the control plane first, then
+rolls the existing AL2023 managed node group with at most one node unavailable.
+[Amazon EKS upgrade procedure](https://docs.aws.amazon.com/eks/latest/userguide/update-cluster.html)
+
+Before each stage, check the live cluster and workload baseline from a network
+that can reach the cluster endpoint. Use a `kubectl` client within one minor
+version of the control plane.
+
+```sh
+aws eks list-insights --region "$region" --cluster-name "$cluster" \
+  --filter "categories=UPGRADE_READINESS,kubernetesVersions=$next_version"
+aws eks list-addons --region "$region" --cluster-name "$cluster"
+kubectl --context "$context" get nodes -o wide
+kubectl --context "$context" get deploy,sts,ds,pdb,pvc -A
+kubectl --context "$context" -n kube-system get deployment/coredns \
+  daemonset/aws-node daemonset/kube-proxy -o wide
+helm list --kube-context "$context" -A
+```
+
+Set `region`, `cluster`, `context`, and `next_version` to the AWS region, EKS
+cluster name, Kubernetes context, and next minor version. Review upgrade insight
+findings and check each installed add-on against the target version with
+`aws eks describe-addon-versions`. Review Helm charts, CRDs, admission and
+conversion webhooks, and any autoscaler against the target version. Before the
+1.36 stage, check that the nodes use containerd 2.x. Check that critical services
+have ready replicas on separate nodes and can tolerate a node drain under their
+disruption budgets. Verify that there is enough subnet and EC2 capacity for surge
+nodes, and confirm backups for cluster configuration and persistent data.
+[EKS Kubernetes release notes](https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions-standard.html)
+
+Run `terraform plan -out=upgrade.tfplan` in the deployment root and review it
+with `terraform show upgrade.tfplan`. The upgrade plan should show in-place
+updates to the control plane and managed node group. Resolve missing or stale
+state, proposed replacements, and unrelated changes before applying the saved
+plan with `terraform apply upgrade.tfplan`.
+
+After each stage, verify the control plane and node group are `ACTIVE`, all nodes
+are `Ready` and on the target minor, and workload readiness has returned to the
+baseline. Update `kube-proxy` to the new minor through its current management
+path and update CoreDNS, VPC CNI, and other add-ons if their installed versions
+need it. Preserve their existing configuration and check the rollouts. Smoke-test
+DNS, ingress, persistent storage, and critical applications before advancing to
+the next stage. If an eviction or readiness check fails, pause at the current
+stage and resolve it before continuing.
+[EKS networking add-ons](https://docs.aws.amazon.com/eks/latest/userguide/eks-networking-add-ons.html)
 
 ---
 
@@ -221,6 +276,7 @@ No modules.
 | <a name="input_github_actions_subject_claims"></a> [github\_actions\_subject\_claims](#input\_github\_actions\_subject\_claims) | Allowed GitHub OIDC subject claims (sub) for EKS-CICD-Deployer-Role, such as repo:org/repo:ref:refs/heads/main. | `list(string)` | <pre>[<br/>  "repo:*"<br/>]</pre> | no |
 | <a name="input_github_oidc_provider_arn"></a> [github\_oidc\_provider\_arn](#input\_github\_oidc\_provider\_arn) | Optional IAM OIDC provider ARN for GitHub Actions federation. | `string` | `null` | no |
 | <a name="input_instance_type"></a> [instance\_type](#input\_instance\_type) | The instance type for the EKS node group. | `string` | `"t3.small"` | no |
+| <a name="input_kubernetes_version"></a> [kubernetes\_version](#input\_kubernetes\_version) | Kubernetes minor version for the EKS control plane and managed node group. Advance one minor at a time on existing clusters. | `string` | `"1.37"` | no |
 | <a name="input_max_size"></a> [max\_size](#input\_max\_size) | The maximum number of worker nodes in the EKS node group. | `number` | `3` | no |
 | <a name="input_min_size"></a> [min\_size](#input\_min\_size) | The minimum number of worker nodes in the EKS node group. | `number` | `2` | no |
 | <a name="input_org_name"></a> [org\_name](#input\_org\_name) | The name of the organization. This is used for tagging resources. | `string` | n/a | yes |

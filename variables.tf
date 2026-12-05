@@ -29,6 +29,18 @@ variable "cluster_name" {
   type        = string
 }
 
+variable "kubernetes_version" {
+  description = "Kubernetes minor version for the EKS control plane and managed node group. Advance one minor at a time on existing clusters."
+  type        = string
+  default     = "1.37"
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^1\\.[0-9]+$", var.kubernetes_version))
+    error_message = "kubernetes_version must be an EKS Kubernetes minor version such as 1.36 or 1.37."
+  }
+}
+
 variable "subnet_ids" {
   description = "A list of subnet IDs for the EKS cluster to use. These should be private subnets created in the VPC Terraform configuration."
   type        = list(string)

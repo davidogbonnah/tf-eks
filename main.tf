@@ -51,7 +51,7 @@ resource "aws_eks_cluster" "eks_cluster" {
   role_arn = aws_iam_role.eks_cluster_role.arn
   tags     = local.tags
 
-  version = "1.35" # EKS version set so that the cluster is created with a specific version of Kubernetes
+  version = var.kubernetes_version
 
   vpc_config {
     subnet_ids              = var.subnet_ids # Cluster built on private subnets, created in VPC Terraform configuration
@@ -129,6 +129,7 @@ resource "aws_eks_node_group" "eks_node_group" {
   node_group_name = "${var.cluster_name}-ng"
   node_role_arn   = aws_iam_role.eks_node_role.arn
   subnet_ids      = var.subnet_ids
+  version         = aws_eks_cluster.eks_cluster.version
 
   scaling_config {
     desired_size = var.desired_size
